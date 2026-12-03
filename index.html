@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>大模型 API 价格对比与测算看板</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <style>
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans">
+    <div class="max-w-7xl mx-auto p-6">
+        <!-- 头部 -->
+        <header class="mb-8">
+            <h1 class="text-3xl font-bold text-slate-900">大模型 API 价格对比与测算看板</h1>
+            <p class="text-slate-500 mt-2">默认展示全量阶梯价格，支持自定义 Token 实付测算</p>
+        </header>
+
+        <!-- 控制台 -->
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 mb-6 flex flex-wrap gap-6 items-center">
+            <div>
+                <label class="block text-sm font-medium text-slate-600 mb-1">品牌筛选</label>
+                <select id="vendorSelect" class="border border-slate-300 rounded-md p-2 text-sm w-48 focus:ring-blue-500 focus:border-blue-500" multiple size="1"></select>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-slate-600 mb-1">指标切换</label>
+                <select id="metricSelect" class="border border-slate-300 rounded-md p-2 text-sm w-48 focus:ring-blue-500 focus:border-blue-500">
+                    <option value="InputPrice">输入价</option>
+                    <option value="OutputPrice">输出价</option>
+                    <option value="CacheHitPrice">缓存命中价</option>
+                    <option value="CacheWrite5min">缓存写入(5min)</option>
+                </select>
+            </div>
+            <!-- 带单位选择器的输入框 -->
+            <div class="ml-auto">
+                <label class="block text-sm font-medium text-blue-600 mb-1">自定义输入长度</label>
+                <div class="flex items-center gap-2">
+                    <input type="number" id="customTokens" placeholder="如: 256" min="0" step="any"
+                           class="border border-blue-300 bg-blue-50 rounded-md p-2 text-sm w-32 focus:ring-blue-500 focus:border-blue-500">
+                    <select id="unitSelect" class="border border-blue-300 bg-blue-50 rounded-md p-2 text-sm font-medium focus:ring-blue-500 focus:border-blue-500">
+                        <option value="1000">K (千)</option>
+                        <option value="1000000">M (百万)</option>
+                    </select>
+                    <button id="calcBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors">测算价格</button>
+                    <button id="resetBtn" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-4 py-2 rounded-md text-sm font-medium transition-colors">重置</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 图表区域 -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="lg:col-span-2 bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                <div id="barChart" class="w-full h-[800px]"></div>
+            </div>
+            <div class="flex flex-col gap-6">
+                <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                    <div id="scatterChart" class="w-full h-[300px]"></div>
+                </div>
+                <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                    <h3 class="font-semibold text-sm mb-2 text-slate-700">使用提示</h3>
+                    <ul class="text-sm text-slate-500 leading-relaxed list-disc pl-4">
+                        <li class="mb-1">只有在查看“缓存命中价”时，显式/隐式才会拆开显示。</li>
+                        <li class="mb-1">其他指标下它们会自动合并，避免重复干扰。</li>
+                        <li class="mb-1">多时段模型会标明 [闲时] 或 [高峰]，阶梯模型名字标红。</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let rawData = [];
+        let isCalculating = false;
+        let currentTokens = 0;
+        let currentUnitText = '';
+
+        const vendorColors = {
+            "智谱": "#3b82f6", "阿里": "#ef4444", "字节": "#10b981",
+            "深度求索": "#f59e0b", "月之暗面": "#8b5cf6", "腾讯": "#06b6d4",
+            "阶跃": "#ec4899", "MiniMax": "#6366f1"
+        };
+        const defaultColor = "#64748b";
+
+        async function init() {
+            try {
+                const response = await fetch('./data.json');
+                if (!response.ok) throw new Error(`HTTP status: ${response.status}`);
+                rawData = await response.json();
+                populateVendorSelect();
+                updateCharts();
+            } catch (error) {
+                console.error("加载数据失败：", error);
+                document.getElementById('barChart').innerHTML = `<div style="color:red; padding:20px;">加载 data.json 失败，请按 F12 查看。</div>`;
+            }
+        }
+
+        function populateVendorSelect() {
+            const vendors = [...new Set(rawData.map(d => d.Vendor))].sort();
+            const select = document.getElementById('vendorSelect');
+            vendors.forEach(v => {
+                const option = document.createElement('option');
+                option.value = v;
+                option.text = v;
+                option.selected = true;
+                select.appendChild(option);
+            });
+            select.size = Math.min(vendors.length, 5);
+            select.addEventListener('change', updateCharts);
+        }
+
+        function getFilteredData() {
+            const selectedVendors = Array.from(document.getElementById('vendorSelect').selectedOptions).map(o => o.value);
+            return rawData.filter(d => selectedVendors.length === 0 || selectedVendors.includes(d.Vendor));
+        }
+
+        function updateCharts() {
+            const data = getFilteredData();
+            const metric = document.getElementById('metricSelect').value;
+            const metricNames = {
+                'InputPrice': '输入价', 'OutputPrice': '输出价',
+                'CacheHitPrice': '缓存命中价', 'CacheWrite5min': '缓存写入(5min)'
+            };
+
+            const modelStats = {};
+            data.forEach(row => {
+                const baseModelName = row.Model;
+                const mode = row.CacheMode ? row.CacheMode.trim() : '';
+                const displayName = (mode && mode !== '无标记') ? `${row.Model} (${mode})` : row.Model;
+
+                if (!modelStats[displayName]) {
+                    modelStats[displayName] = {
+                        count: 0,
+                        ranges: new Set(),
+                        timeSlots: new Set(),
+                        billingType: row.BillingType,
+                        baseName: baseModelName,
+                        hasExplicitImplicit: false
+                    };
+                }
+                if (row[metric] !== null) {
+                    modelStats[displayName].count += 1;
+                    modelStats[displayName].ranges.add(row.InputRange);
+                    modelStats[displayName].timeSlots.add(row.TimeSlot);
+                    if (mode === '显式' || mode === '隐式') {
+                        modelStats[displayName].hasExplicitImplicit = true;
+                    }
+                }
+            });
+
+            const ladderModels = new Set();
+            const multiTimeSlotModels = new Set();
+
+            Object.keys(modelStats).forEach(name => {
+                const stat = modelStats[name];
+                if (stat.billingType === '阶梯' || stat.ranges.size > 1) {
+                    ladderModels.add(name);
+                }
+                if (stat.timeSlots.size > 1) {
+                    multiTimeSlotModels.add(name);
+                }
+            });
+
+            const chartData = [];
+            const mergedGroups = {};
+
+            data.forEach(row => {
+                if (row[metric] === null) return;
+
+                const mode = row.CacheMode ? row.CacheMode.trim() : '';
+                let displayName = (mode && mode !== '无标记') ? `${row.Model} (${mode})` : row.Model;
+
+                const isCacheMetric = (metric === 'CacheHitPrice');
+                const isExplicitImplicit = (mode === '显式' || mode === '隐式');
+
+                let groupKey = displayName;
+                if (!isCacheMetric && isExplicitImplicit) {
+                    groupKey = row.Model;
+                }
+
+                if (isCalculating) {
+                    const minT = row.MinTokens || 0;
+                    const maxT = row.MaxTokens || 1000000;
+                    if (currentTokens < minT || currentTokens > maxT) return;
+                }
+
+                if (!mergedGroups[groupKey]) {
+                    mergedGroups[groupKey] = {
+                        name: groupKey,
+                        price: row[metric],
+                        range: row.InputRange || '全区间',
+                        vendor: row.Vendor,
+                        timeSlot: row.TimeSlot,
+                        isLadder: ladderModels.has(displayName),
+                        hasMultiSlot: multiTimeSlotModels.has(displayName),
+                        cacheModes: []
+                    };
+                }
+
+                if (isExplicitImplicit) {
+                    mergedGroups[groupKey].cacheModes.push(mode);
+                    if (!isCacheMetric) {
+                        mergedGroups[groupKey].name = `${row.Model} (含显/隐)`;
+                    }
+                }
+            });
+
+            Object.values(mergedGroups).forEach(group => {
+                chartData.push(group);
+            });
+
+            chartData.sort((a, b) => a.price - b.price);
+
+            const yLabels = [];
+            const yColors = [];
+            const xValues = [];
+            const barColors = [];
+            const hoverTexts = [];
+
+            // 修复作用域：把 isCacheMetric 移到这里
+            const isCacheMetric = (metric === 'CacheHitPrice');
+
+            chartData.forEach(d => {
+                let labelText = d.name;
+
+                if (d.hasMultiSlot && d.timeSlot) {
+                    labelText += ` [${d.timeSlot}]`;
+                }
+
+                if (!isCalculating && (d.isLadder || d.range !== '全区间')) {
+                    labelText += ` (${d.range})`;
+                }
+
+                yLabels.push(labelText);
+                yColors.push(d.isLadder ? '#dc2626' : '#334155');
+                xValues.push(d.price);
+
+                let barColor = vendorColors[d.vendor] || defaultColor;
+                if (d.vendor === '深度求索' && d.timeSlot === '闲时') barColor = "#fcd34d";
+                else if (d.vendor === '深度求索' && d.timeSlot === '高峰') barColor = "#b45309";
+                barColors.push(barColor);
+
+                let hover = `<b>${d.name}</b><br>品牌: ${d.vendor}<br>时段: ${d.timeSlot}<br>区间: ${d.range}<br>单价: ${d.price} 元/M`;
+                if (d.cacheModes.length > 0 && !isCacheMetric) {
+                    hover += `<br><span style="color:#9ca3af; font-size:12px;">* 该价格合并了显式/隐式缓存模式</span>`;
+                }
+                hoverTexts.push(hover);
+            });
+
+            const traceBar = {
+                x: xValues, y: yLabels, type: 'bar', orientation: 'h',
+                marker: { color: barColors }, width: 0.6,
+                text: xValues, textposition: 'auto',
+                hovertext: hoverTexts, hoverinfo: 'text'
+            };
+
+            const chartHeight = Math.max(600, chartData.length * 30);
+
+            const layoutBar = {
+                title: isCalculating ? `预估匹配单价 (输入长度: ${currentUnitText})` : `${metricNames[metric]} - 全量阶梯价格全览`,
+                showlegend: false,
+                height: chartHeight,
+                margin: { l: 280, r: 20, t: 40, b: 40 },
+                xaxis: { title: '单价 (元/M tokens)' },
+                yaxis: { title: '', tickfont: { size: 11, color: yColors }, automargin: true }
+            };
+
+            Plotly.newPlot('barChart', [traceBar], layoutBar, {responsive: true});
+
+            const scatterData = data.filter(d => d.InputPrice !== null && d.OutputPrice !== null && d.InputRange === '全区间');
+            const tracesScatter = [];
+            const vendors = [...new Set(scatterData.map(d => d.Vendor))];
+
+            vendors.forEach(v => {
+                const vData = scatterData.filter(d => d.Vendor === v);
+                tracesScatter.push({
+                    x: vData.map(d => d.InputPrice),
+                    y: vData.map(d => d.OutputPrice),
+                    mode: 'markers', type: 'scatter', name: v,
+                    text: vData.map(d => {
+                        const mode = d.CacheMode ? d.CacheMode.trim() : '';
+                        const displayName = (mode && mode !== '无标记') ? `${d.Model} (${mode})` : d.Model;
+                        return `${displayName}<br>输入: ${d.InputPrice}<br>输出: ${d.OutputPrice}`;
+                    }),
+                    hoverinfo: 'text',
+                    marker: { size: 10, color: vendorColors[v] || defaultColor, opacity: 0.8 }
+                });
+            });
+
+            Plotly.newPlot('scatterChart', tracesScatter, {
+                title: '基础输入 vs 输出单价 (不含阶梯)',
+                height: 300, margin: { l: 40, r: 20, t: 40, b: 40 },
+                xaxis: { title: '输入价' }, yaxis: { title: '输出价' }, showlegend: false
+            }, {responsive: true});
+        }
+
+        document.getElementById('metricSelect').addEventListener('change', updateCharts);
+        document.getElementById('vendorSelect').addEventListener('change', updateCharts);
+
+        document.getElementById('calcBtn').addEventListener('click', () => {
+            const inputVal = parseFloat(document.getElementById('customTokens').value);
+            const multiplier = parseFloat(document.getElementById('unitSelect').value);
+            const unitText = document.getElementById('unitSelect').options[document.getElementById('unitSelect').selectedIndex].text.split(' ')[0];
+
+            if (isNaN(inputVal) || inputVal <= 0) return alert("请输入大于 0 的有效数字");
+
+            isCalculating = true;
+            currentTokens = inputVal * multiplier;
+            currentUnitText = `${inputVal}${unitText}`;
+            updateCharts();
+        });
+
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            document.getElementById('customTokens').value = '';
+            isCalculating = false;
+            currentTokens = 0;
+            currentUnitText = '';
+            updateCharts();
+        });
+
+        init();
+    </script>
+</body>
+</html>
