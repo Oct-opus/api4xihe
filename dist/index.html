@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>价格全览</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;color:#222;padding:24px;background:#fafafa}
+a{color:inherit;text-decoration:none}
+h1,h2{margin:0 0 16px}
+table{border-collapse:collapse;font-size:13px;background:#fff}
+th,td{padding:6px 10px;border:1px solid #e5e5e5;text-align:left}
+.btn{padding:6px 14px;border:1px solid #333;background:#fff;border-radius:6px;cursor:pointer}
+.btn:hover{background:#f0f0f0}
+.wrap{max-width:1200px;margin:0 auto;padding:0 12px}
+.filter-bar{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px;padding:12px;background:#fff;border-radius:8px;border:1px solid #eee}
+.filter-item{display:flex;flex-direction:column;gap:6px;min-width:200px}
+.filter-item label{font-weight:bold;font-size:13px}
+.filter-item select{padding:6px;border:1px solid #ccc;border-radius:6px;min-height:80px}
+.heat-cell{width:70px;text-align:center;font-size:12px}
+.brand-td{font-weight:bold;cursor:pointer;background:#fafafa;text-align:right;vertical-align:middle}
+.model-td{font-size:12px;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#heatTableBox{overflow-x:auto;-webkit-overflow-scrolling:touch}
+#heatTableBox table{min-width:620px}
+.bar-row{display:flex;align-items:center;margin-bottom:4px;font-size:12px}
+.bar-label{width:190px;text-align:right;padding-right:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-track{flex:1;display:flex;height:14px;background:#f4f4f4;border-radius:3px;overflow:hidden;max-width:700px}
+.bar-seg{height:100%;cursor:pointer}
+#brandPopup{position:fixed;display:none;background:#fff;border:1px solid #ccc;border-radius:8px;padding:12px;box-shadow:0 4px 16px rgba(0,0,0,.15);z-index:200;font-size:12px;max-height:60vh;overflow:auto}
+#barPopup{position:fixed;display:none;background:#fff;border:1px solid #ccc;border-radius:8px;padding:10px 12px;box-shadow:0 4px 16px rgba(0,0,0,.15);z-index:200;font-size:12px;pointer-events:none;line-height:1.6}
+@media (max-width:768px){
+  body{padding:12px}
+  .wrap{padding:0 4px}
+  .filter-bar{flex-direction:column;gap:10px}
+  .filter-item{min-width:0;width:100%}
+  .filter-item select{min-height:60px}
+  .heat-cell{width:auto;min-width:52px;font-size:11px;padding:4px}
+  .model-td{max-width:120px;font-size:11px}
+  .brand-td{font-size:12px}
+  .bar-label{width:110px;font-size:11px}
+  .bar-track{max-width:100%}
+  table{font-size:12px}
+  h1{font-size:20px}
+  h2{font-size:16px}
+  #barBox{max-width:100% !important}
+}
+</style>
+</head>
+<body>
+
+    <div class="wrap">
+    <h1>价格全览</h1>
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px">
+      <label><input type="checkbox" id="promoToggle"> 显示限时折扣价</label>
+    </div>
+    <div class="filter-bar">
+      <div class="filter-item">
+        <label>品牌（多选）</label>
+        <select id="brandFilter" multiple></select>
+      </div>
+      <div class="filter-item">
+        <label>模型（多选，随品牌联动）</label>
+        <select id="modelFilter" multiple></select>
+      </div>
+      <div class="filter-item" style="justify-content:flex-end">
+        <button class="btn" id="resetFilter">重置筛选</button>
+      </div>
+    </div>
+
+    <h2>价格热力图</h2>
+    <div id="heatTableBox"></div>
+
+    <h2 style="margin-top:32px">模型价格柱状图</h2>
+    <div style="margin-bottom:8px;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+      <span>维度：<select id="dimSelect"></select></span>
+      <span>缓存模式：<select id="cacheModeSelect">
+        <option value="显式">显式</option>
+        <option value="隐式">隐式</option>
+      </select></span>
+    </div>
+    <div id="barBox" style="max-width:900px;width:100%"></div>
+    </div>
+
+    <div id="brandPopup"></div>
+    <div id="barPopup"></div>
+    
+<script>
+const DIMS = ["输入", "输出", "缓存命中", "缓存存储", "缓存写入5min", "缓存写入1h"];
+const DIM_KEYS = ["input", "output", "cache_hit", "cache_storage", "cache_write_5min", "cache_write_1h"];
+const HEAT_ROWS = [{"line_id": "智谱__GLM-5.3__0", "brand": "智谱", "brand_code": "智谱", "model": "GLM-5.3", "branch_label": "", "order": 0, "dims": {"input": 8.0, "output": 28.0, "cache_hit": 2.0, "cache_storage": 0.0, "cache_write_5min": 8.0, "cache_write_1h": 8.0}, "promo_dims": null}, {"line_id": "智谱__GLM-5.3-Flash__0", "brand": "智谱", "brand_code": "智谱", "model": "GLM-5.3-Flash", "branch_label": "", "order": 0, "dims": {"input": 0.8, "output": 2.8, "cache_hit": 0.23, "cache_storage": 0.0, "cache_write_5min": 0.8, "cache_write_1h": 0.8}, "promo_dims": null}, {"line_id": "智谱__GLM-5.3-FlashX__0", "brand": "智谱", "brand_code": "智谱", "model": "GLM-5.3-FlashX", "branch_label": "", "order": 0, "dims": {"input": 2.0, "output": 7.0, "cache_hit": 0.57, "cache_storage": 0.0, "cache_write_5min": 2.0, "cache_write_1h": 2.0}, "promo_dims": null}, {"line_id": "阿里__qwen4-max__0", "brand": "阿里", "brand_code": "阿里", "model": "qwen4-max", "branch_label": "", "order": 0, "dims": {"input": 10.0, "output": 30.0, "cache_hit": 0.5, "cache_storage": 0.0, "cache_write_5min": 12.5, "cache_write_1h": 20.0}, "promo_dims": null}, {"line_id": "阿里__qwen3.8-max__0", "brand": "阿里", "brand_code": "阿里", "model": "qwen3.8-max", "branch_label": "隐式", "order": 0, "dims": {"input": 12.0, "output": 36.0, "cache_hit": 1.5, "cache_storage": 0.0, "cache_write_5min": 15.0, "cache_write_1h": 15.0}, "promo_dims": null}, {"line_id": "阿里__qwen3.8-max__1", "brand": "阿里", "brand_code": "阿里", "model": "qwen3.8-max", "branch_label": "显式", "order": 1, "dims": {"input": 12.0, "output": 36.0, "cache_hit": 1.0, "cache_storage": 0.0, "cache_write_5min": 15.0, "cache_write_1h": 15.0}, "promo_dims": null}, {"line_id": "阿里__qwen3.8-flash__0", "brand": "阿里", "brand_code": "阿里", "model": "qwen3.8-flash", "branch_label": "", "order": 0, "dims": {"input": 0.8, "output": 2.7, "cache_hit": 0.1, "cache_storage": 0.0, "cache_write_5min": 1.25, "cache_write_1h": 1.25}, "promo_dims": null}, {"line_id": "阿里__qwen3.7-max__0", "brand": "阿里", "brand_code": "阿里", "model": "qwen3.7-max", "branch_label": "隐式", "order": 0, "dims": {"input": 12.0, "output": 36.0, "cache_hit": 2.4, "cache_storage": 0.0, "cache_write_5min": 15.0, "cache_write_1h": 15.0}, "promo_dims": null}, {"line_id": "阿里__qwen3.7-max__1", "brand": "阿里", "brand_code": "阿里", "model": "qwen3.7-max", "branch_label": "显式", "order": 1, "dims": {"input": 12.0, "output": 36.0, "cache_hit": 1.2, "cache_storage": 0.0, "cache_write_5min": 15.0, "cache_write_1h": 15.0}, "promo_dims": null}, {"line_id": "阿里__qwen3.7-plus__0", "brand": "阿里", "brand_code": "阿里", "model": "qwen3.7-plus", "branch_label": "隐式 · ≤256k", "order": 0, "dims": {"input": 2.0, "output": 8.0, "cache_hit": 0.4, "cache_storage": 0.0, "cache_write_5min": 2.5, "cache_write_1h": 2.5}, "promo_dims": {"input": 1.6, "output": 6.4, "cache_hit": 0.32, "cache_storage": 0.0, "cache_write_5min": 2.0, "cache_write_1h": 2.0}}, {"line_id": "阿里__qwen3.7-plus__1", "brand": "阿里", "brand_code": "阿里", "model": "qwen3.7-plus", "branch_label": "隐式 · 256k<≤1m", "order": 1, "dims": {"input": 6.0, "output": 24.0, "cache_hit": 1.2, "cache_storage": 0.0, "cache_write_5min": 7.5, "cache_write_1h": 7.5}, "promo_dims": {"input": 4.8, "output": 19.2, "cache_hit": 0.96, "cache_storage": 0.0, "cache_write_5min": 6.0, "cache_write_1h": 6.0}}, {"line_id": "阿里__qwen3.7-plus__2", "brand": "阿里", "brand_code": "阿里", "model": "qwen3.7-plus", "branch_label": "显式 · ≤256k", "order": 2, "dims": {"input": 2.0, "output": 8.0, "cache_hit": 0.2, "cache_storage": 0.0, "cache_write_5min": 2.5, "cache_write_1h": 2.5}, "promo_dims": {"input": 1.6, "output": 6.4, "cache_hit": 0.16, "cache_storage": 0.0, "cache_write_5min": 2.0, "cache_write_1h": 2.0}}, {"line_id": "阿里__qwen3.7-plus__3", "brand": "阿里", "brand_code": "阿里", "model": "qwen3.7-plus", "branch_label": "显式 · 256k<≤1m", "order": 3, "dims": {"input": 6.0, "output": 24.0, "cache_hit": 0.6, "cache_storage": 0.0, "cache_write_5min": 7.5, "cache_write_1h": 7.5}, "promo_dims": {"input": 4.8, "output": 19.2, "cache_hit": 0.48, "cache_storage": 0.0, "cache_write_5min": 6.0, "cache_write_1h": 6.0}}, {"line_id": "阿里__qwen3.7-flash__0", "brand": "阿里", "brand_code": "阿里", "model": "qwen3.7-flash", "branch_label": "隐式 · ≤32k", "order": 0, "dims": {"input": 0.2, "output": 0.8, "cache_hit": 0.04, "cache_storage": 0.0, "cache_write_5min": 0.25, "cache_write_1h": 0.25}, "promo_dims": null}, {"line_id": "阿里__qwen3.7-flash__1", "brand": "阿里", "brand_code": "阿里", "model": "qwen3.7-flash", "branch_label": "隐式 · 32k<≤256k", "order": 1, "dims": {"input": 0.6, "output": 2.4, "cache_hit": 0.12, "cache_storage": 0.0, "cache_write_5min": 0.75, "cache_write_1h": 0.75}, "promo_dims": null}, {"line_id": "阿里__qwen3.7-flash__2", "brand": "阿里", "brand_code": "阿里", "model": "qwen3.7-flash", "branch_label": "隐式 · 256k<≤1m", "order": 2, "dims": {"input": 1.2, "output": 4.8, "cache_hit": 0.24, "cache_storage": 0.0, "cache_write_5min": 1.5, "cache_write_1h": 1.5}, "promo_dims": null}, {"line_id": "阿里__qwen3.7-flash__3", "brand": "阿里", "brand_code": "阿里", "model": "qwen3.7-flash", "branch_label": "显式 · ≤32k", "order": 3, "dims": {"input": 0.2, "output": 0.8, "cache_hit": 0.02, "cache_storage": 0.0, "cache_write_5min": 0.25, "cache_write_1h": 0.25}, "promo_dims": null}, {"line_id": "阿里__qwen3.7-flash__4", "brand": "阿里", "brand_code": "阿里", "model": "qwen3.7-flash", "branch_label": "显式 · 32k<≤256k", "order": 4, "dims": {"input": 0.6, "output": 2.4, "cache_hit": 0.06, "cache_storage": 0.0, "cache_write_5min": 0.75, "cache_write_1h": 0.75}, "promo_dims": null}, {"line_id": "阿里__qwen3.7-flash__5", "brand": "阿里", "brand_code": "阿里", "model": "qwen3.7-flash", "branch_label": "显式 · 256k<≤1m", "order": 5, "dims": {"input": 1.2, "output": 4.8, "cache_hit": 0.12, "cache_storage": 0.0, "cache_write_5min": 1.5, "cache_write_1h": 1.5}, "promo_dims": null}, {"line_id": "字节__doubao-seed-2.1-pro__0", "brand": "字节", "brand_code": "字节", "model": "doubao-seed-2.1-pro", "branch_label": "", "order": 0, "dims": {"input": 6.0, "output": 30.0, "cache_hit": 1.2, "cache_storage": 0.017, "cache_write_5min": 6.0, "cache_write_1h": 6.0}, "promo_dims": null}, {"line_id": "字节__doubao-seed-2.1-turbo__0", "brand": "字节", "brand_code": "字节", "model": "doubao-seed-2.1-turbo", "branch_label": "", "order": 0, "dims": {"input": 3.0, "output": 15.0, "cache_hit": 0.6, "cache_storage": 0.017, "cache_write_5min": 3.0, "cache_write_1h": 3.0}, "promo_dims": null}, {"line_id": "月之暗面__kimi-k3.1-pro__0", "brand": "月之暗面", "brand_code": "月之暗面", "model": "kimi-k3.1-pro", "branch_label": "", "order": 0, "dims": {"input": 13.0, "output": 68.0, "cache_hit": 1.3, "cache_storage": 13.0, "cache_write_5min": 13.0, "cache_write_1h": 26.0}, "promo_dims": null}, {"line_id": "月之暗面__kimi-k3.1-pro-highspeed__0", "brand": "月之暗面", "brand_code": "月之暗面", "model": "kimi-k3.1-pro-highspeed", "branch_label": "", "order": 0, "dims": {"input": 26.0, "output": 136.0, "cache_hit": 1.3, "cache_storage": 26.0, "cache_write_5min": 26.0, "cache_write_1h": 52.0}, "promo_dims": null}, {"line_id": "月之暗面__kimi-k3__0", "brand": "月之暗面", "brand_code": "月之暗面", "model": "kimi-k3", "branch_label": "", "order": 0, "dims": {"input": 20.0, "output": 100.0, "cache_hit": 2.0, "cache_storage": 20.0, "cache_write_5min": 20.0, "cache_write_1h": 40.0}, "promo_dims": null}, {"line_id": "deepseek__deepseek-v4-pro__0", "brand": "deepseek", "brand_code": "deepseek", "model": "deepseek-v4-pro", "branch_label": "闲时", "order": 0, "dims": {"input": 4.5, "output": 13.5, "cache_hit": 0.15, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}, {"line_id": "deepseek__deepseek-v4-pro__1", "brand": "deepseek", "brand_code": "deepseek", "model": "deepseek-v4-pro", "branch_label": "高峰", "order": 1, "dims": {"input": 9.0, "output": 27.0, "cache_hit": 0.3, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}, {"line_id": "deepseek__deepseek-flash__0", "brand": "deepseek", "brand_code": "deepseek", "model": "deepseek-flash", "branch_label": "闲时", "order": 0, "dims": {"input": 1.0, "output": 4.0, "cache_hit": 0.02, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}, {"line_id": "deepseek__deepseek-flash__1", "brand": "deepseek", "brand_code": "deepseek", "model": "deepseek-flash", "branch_label": "高峰", "order": 1, "dims": {"input": 2.0, "output": 8.0, "cache_hit": 0.04, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}, {"line_id": "阶跃星辰__step-5-preview__0", "brand": "阶跃星辰", "brand_code": "阶跃星辰", "model": "step-5-preview", "branch_label": "", "order": 0, "dims": {"input": 7.0, "output": 20.0, "cache_hit": 0.7, "cache_storage": 0.0, "cache_write_5min": 7.0, "cache_write_1h": 7.0}, "promo_dims": null}, {"line_id": "阶跃星辰__step-3.7-flash__0", "brand": "阶跃星辰", "brand_code": "阶跃星辰", "model": "step-3.7-flash", "branch_label": "", "order": 0, "dims": {"input": 1.35, "output": 8.1, "cache_hit": 0.27, "cache_storage": 0.0, "cache_write_5min": 1.35, "cache_write_1h": 1.35}, "promo_dims": null}, {"line_id": "阶跃星辰__step-3.5-flash__0", "brand": "阶跃星辰", "brand_code": "阶跃星辰", "model": "step-3.5-flash", "branch_label": "", "order": 0, "dims": {"input": 0.7, "output": 2.1, "cache_hit": 0.14, "cache_storage": 0.0, "cache_write_5min": 0.7, "cache_write_1h": 0.7}, "promo_dims": null}, {"line_id": "minimax__MiniMax-M3(标准)__0", "brand": "minimax", "brand_code": "minimax", "model": "MiniMax-M3(标准)", "branch_label": "≤512k", "order": 0, "dims": {"input": 2.1, "output": 8.4, "cache_hit": 0.42, "cache_storage": 0.0, "cache_write_5min": 2.1, "cache_write_1h": 2.1}, "promo_dims": null}, {"line_id": "minimax__MiniMax-M3(标准)__1", "brand": "minimax", "brand_code": "minimax", "model": "MiniMax-M3(标准)", "branch_label": "512k<", "order": 1, "dims": {"input": 4.2, "output": 16.8, "cache_hit": 0.84, "cache_storage": 0.0, "cache_write_5min": 4.2, "cache_write_1h": 4.2}, "promo_dims": null}, {"line_id": "minimax__MiniMax-M3(优先准入)__0", "brand": "minimax", "brand_code": "minimax", "model": "MiniMax-M3(优先准入)", "branch_label": "≤512k", "order": 0, "dims": {"input": 3.15, "output": 12.6, "cache_hit": 0.63, "cache_storage": 0.0, "cache_write_5min": 3.15, "cache_write_1h": 3.15}, "promo_dims": null}, {"line_id": "minimax__MiniMax-M3(优先准入)__1", "brand": "minimax", "brand_code": "minimax", "model": "MiniMax-M3(优先准入)", "branch_label": "512k<", "order": 1, "dims": {"input": 6.3, "output": 25.2, "cache_hit": 1.26, "cache_storage": 0.0, "cache_write_5min": 6.3, "cache_write_1h": 6.3}, "promo_dims": null}, {"line_id": "minimax__MiniMax-M3.1-Flash__0", "brand": "minimax", "brand_code": "minimax", "model": "MiniMax-M3.1-Flash", "branch_label": "", "order": 0, "dims": {"input": 1.0, "output": 4.0, "cache_hit": 0.1, "cache_storage": 0.0, "cache_write_5min": 1.0, "cache_write_1h": 1.0}, "promo_dims": null}, {"line_id": "腾讯__Hy4__0", "brand": "腾讯", "brand_code": "腾讯", "model": "Hy4", "branch_label": "", "order": 0, "dims": {"input": 6.0, "output": 18.0, "cache_hit": 0.3, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}, {"line_id": "腾讯__Hy4 Flash__0", "brand": "腾讯", "brand_code": "腾讯", "model": "Hy4 Flash", "branch_label": "", "order": 0, "dims": {"input": 0.5, "output": 2.0, "cache_hit": 0.02, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}];
+const BAR_ITEMS = [{"brand": "智谱", "brand_code": "智谱", "model": "GLM-5.3", "segments": [{"label": "", "dims": {"input": 8.0, "output": 28.0, "cache_hit": 2.0, "cache_storage": 0.0, "cache_write_5min": 8.0, "cache_write_1h": 8.0}, "promo_dims": null}], "cache_variants": null}, {"brand": "智谱", "brand_code": "智谱", "model": "GLM-5.3-Flash", "segments": [{"label": "", "dims": {"input": 0.8, "output": 2.8, "cache_hit": 0.23, "cache_storage": 0.0, "cache_write_5min": 0.8, "cache_write_1h": 0.8}, "promo_dims": null}], "cache_variants": null}, {"brand": "智谱", "brand_code": "智谱", "model": "GLM-5.3-FlashX", "segments": [{"label": "", "dims": {"input": 2.0, "output": 7.0, "cache_hit": 0.57, "cache_storage": 0.0, "cache_write_5min": 2.0, "cache_write_1h": 2.0}, "promo_dims": null}], "cache_variants": null}, {"brand": "阿里", "brand_code": "阿里", "model": "qwen4-max", "segments": [{"label": "", "dims": {"input": 10.0, "output": 30.0, "cache_hit": 0.5, "cache_storage": 0.0, "cache_write_5min": 12.5, "cache_write_1h": 20.0}, "promo_dims": null}], "cache_variants": null}, {"brand": "阿里", "brand_code": "阿里", "model": "qwen3.8-max", "segments": [{"label": "", "dims": {"input": 12.0, "output": 36.0, "cache_hit": 1.0, "cache_storage": 0.0, "cache_write_5min": 15.0, "cache_write_1h": 15.0}, "promo_dims": null}], "cache_variants": {"隐式": [{"label": "", "dims": {"input": 12.0, "output": 36.0, "cache_hit": 1.5, "cache_storage": 0.0, "cache_write_5min": 15.0, "cache_write_1h": 15.0}, "promo_dims": null}], "显式": [{"label": "", "dims": {"input": 12.0, "output": 36.0, "cache_hit": 1.0, "cache_storage": 0.0, "cache_write_5min": 15.0, "cache_write_1h": 15.0}, "promo_dims": null}]}}, {"brand": "阿里", "brand_code": "阿里", "model": "qwen3.8-flash", "segments": [{"label": "", "dims": {"input": 0.8, "output": 2.7, "cache_hit": 0.1, "cache_storage": 0.0, "cache_write_5min": 1.25, "cache_write_1h": 1.25}, "promo_dims": null}], "cache_variants": null}, {"brand": "阿里", "brand_code": "阿里", "model": "qwen3.7-max", "segments": [{"label": "", "dims": {"input": 12.0, "output": 36.0, "cache_hit": 1.2, "cache_storage": 0.0, "cache_write_5min": 15.0, "cache_write_1h": 15.0}, "promo_dims": null}], "cache_variants": {"隐式": [{"label": "", "dims": {"input": 12.0, "output": 36.0, "cache_hit": 2.4, "cache_storage": 0.0, "cache_write_5min": 15.0, "cache_write_1h": 15.0}, "promo_dims": null}], "显式": [{"label": "", "dims": {"input": 12.0, "output": 36.0, "cache_hit": 1.2, "cache_storage": 0.0, "cache_write_5min": 15.0, "cache_write_1h": 15.0}, "promo_dims": null}]}}, {"brand": "阿里", "brand_code": "阿里", "model": "qwen3.7-plus", "segments": [{"label": "≤256k", "dims": {"input": 2.0, "output": 8.0, "cache_hit": 0.2, "cache_storage": 0.0, "cache_write_5min": 2.5, "cache_write_1h": 2.5}, "promo_dims": {"input": 1.6, "output": 6.4, "cache_hit": 0.16, "cache_storage": 0.0, "cache_write_5min": 2.0, "cache_write_1h": 2.0}}, {"label": "256k<≤1m", "dims": {"input": 6.0, "output": 24.0, "cache_hit": 0.6, "cache_storage": 0.0, "cache_write_5min": 7.5, "cache_write_1h": 7.5}, "promo_dims": {"input": 4.8, "output": 19.2, "cache_hit": 0.48, "cache_storage": 0.0, "cache_write_5min": 6.0, "cache_write_1h": 6.0}}], "cache_variants": {"隐式": [{"label": "≤256k", "dims": {"input": 2.0, "output": 8.0, "cache_hit": 0.4, "cache_storage": 0.0, "cache_write_5min": 2.5, "cache_write_1h": 2.5}, "promo_dims": {"input": 1.6, "output": 6.4, "cache_hit": 0.32, "cache_storage": 0.0, "cache_write_5min": 2.0, "cache_write_1h": 2.0}}, {"label": "256k<≤1m", "dims": {"input": 6.0, "output": 24.0, "cache_hit": 1.2, "cache_storage": 0.0, "cache_write_5min": 7.5, "cache_write_1h": 7.5}, "promo_dims": {"input": 4.8, "output": 19.2, "cache_hit": 0.96, "cache_storage": 0.0, "cache_write_5min": 6.0, "cache_write_1h": 6.0}}], "显式": [{"label": "≤256k", "dims": {"input": 2.0, "output": 8.0, "cache_hit": 0.2, "cache_storage": 0.0, "cache_write_5min": 2.5, "cache_write_1h": 2.5}, "promo_dims": {"input": 1.6, "output": 6.4, "cache_hit": 0.16, "cache_storage": 0.0, "cache_write_5min": 2.0, "cache_write_1h": 2.0}}, {"label": "256k<≤1m", "dims": {"input": 6.0, "output": 24.0, "cache_hit": 0.6, "cache_storage": 0.0, "cache_write_5min": 7.5, "cache_write_1h": 7.5}, "promo_dims": {"input": 4.8, "output": 19.2, "cache_hit": 0.48, "cache_storage": 0.0, "cache_write_5min": 6.0, "cache_write_1h": 6.0}}]}}, {"brand": "阿里", "brand_code": "阿里", "model": "qwen3.7-flash", "segments": [{"label": "≤32k", "dims": {"input": 0.2, "output": 0.8, "cache_hit": 0.02, "cache_storage": 0.0, "cache_write_5min": 0.25, "cache_write_1h": 0.25}, "promo_dims": null}, {"label": "32k<≤256k", "dims": {"input": 0.6, "output": 2.4, "cache_hit": 0.06, "cache_storage": 0.0, "cache_write_5min": 0.75, "cache_write_1h": 0.75}, "promo_dims": null}, {"label": "256k<≤1m", "dims": {"input": 1.2, "output": 4.8, "cache_hit": 0.12, "cache_storage": 0.0, "cache_write_5min": 1.5, "cache_write_1h": 1.5}, "promo_dims": null}], "cache_variants": {"隐式": [{"label": "≤32k", "dims": {"input": 0.2, "output": 0.8, "cache_hit": 0.04, "cache_storage": 0.0, "cache_write_5min": 0.25, "cache_write_1h": 0.25}, "promo_dims": null}, {"label": "32k<≤256k", "dims": {"input": 0.6, "output": 2.4, "cache_hit": 0.12, "cache_storage": 0.0, "cache_write_5min": 0.75, "cache_write_1h": 0.75}, "promo_dims": null}, {"label": "256k<≤1m", "dims": {"input": 1.2, "output": 4.8, "cache_hit": 0.24, "cache_storage": 0.0, "cache_write_5min": 1.5, "cache_write_1h": 1.5}, "promo_dims": null}], "显式": [{"label": "≤32k", "dims": {"input": 0.2, "output": 0.8, "cache_hit": 0.02, "cache_storage": 0.0, "cache_write_5min": 0.25, "cache_write_1h": 0.25}, "promo_dims": null}, {"label": "32k<≤256k", "dims": {"input": 0.6, "output": 2.4, "cache_hit": 0.06, "cache_storage": 0.0, "cache_write_5min": 0.75, "cache_write_1h": 0.75}, "promo_dims": null}, {"label": "256k<≤1m", "dims": {"input": 1.2, "output": 4.8, "cache_hit": 0.12, "cache_storage": 0.0, "cache_write_5min": 1.5, "cache_write_1h": 1.5}, "promo_dims": null}]}}, {"brand": "字节", "brand_code": "字节", "model": "doubao-seed-2.1-pro", "segments": [{"label": "", "dims": {"input": 6.0, "output": 30.0, "cache_hit": 1.2, "cache_storage": 0.017, "cache_write_5min": 6.0, "cache_write_1h": 6.0}, "promo_dims": null}], "cache_variants": null}, {"brand": "字节", "brand_code": "字节", "model": "doubao-seed-2.1-turbo", "segments": [{"label": "", "dims": {"input": 3.0, "output": 15.0, "cache_hit": 0.6, "cache_storage": 0.017, "cache_write_5min": 3.0, "cache_write_1h": 3.0}, "promo_dims": null}], "cache_variants": null}, {"brand": "月之暗面", "brand_code": "月之暗面", "model": "kimi-k3.1-pro", "segments": [{"label": "", "dims": {"input": 13.0, "output": 68.0, "cache_hit": 1.3, "cache_storage": 13.0, "cache_write_5min": 13.0, "cache_write_1h": 26.0}, "promo_dims": null}], "cache_variants": null}, {"brand": "月之暗面", "brand_code": "月之暗面", "model": "kimi-k3.1-pro-highspeed", "segments": [{"label": "", "dims": {"input": 26.0, "output": 136.0, "cache_hit": 1.3, "cache_storage": 26.0, "cache_write_5min": 26.0, "cache_write_1h": 52.0}, "promo_dims": null}], "cache_variants": null}, {"brand": "月之暗面", "brand_code": "月之暗面", "model": "kimi-k3", "segments": [{"label": "", "dims": {"input": 20.0, "output": 100.0, "cache_hit": 2.0, "cache_storage": 20.0, "cache_write_5min": 20.0, "cache_write_1h": 40.0}, "promo_dims": null}], "cache_variants": null}, {"brand": "deepseek", "brand_code": "deepseek", "model": "deepseek-v4-pro", "segments": [{"label": "闲时", "dims": {"input": 4.5, "output": 13.5, "cache_hit": 0.15, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}, {"label": "高峰", "dims": {"input": 9.0, "output": 27.0, "cache_hit": 0.3, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}], "cache_variants": null}, {"brand": "deepseek", "brand_code": "deepseek", "model": "deepseek-flash", "segments": [{"label": "闲时", "dims": {"input": 1.0, "output": 4.0, "cache_hit": 0.02, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}, {"label": "高峰", "dims": {"input": 2.0, "output": 8.0, "cache_hit": 0.04, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}], "cache_variants": null}, {"brand": "阶跃星辰", "brand_code": "阶跃星辰", "model": "step-5-preview", "segments": [{"label": "", "dims": {"input": 7.0, "output": 20.0, "cache_hit": 0.7, "cache_storage": 0.0, "cache_write_5min": 7.0, "cache_write_1h": 7.0}, "promo_dims": null}], "cache_variants": null}, {"brand": "阶跃星辰", "brand_code": "阶跃星辰", "model": "step-3.7-flash", "segments": [{"label": "", "dims": {"input": 1.35, "output": 8.1, "cache_hit": 0.27, "cache_storage": 0.0, "cache_write_5min": 1.35, "cache_write_1h": 1.35}, "promo_dims": null}], "cache_variants": null}, {"brand": "阶跃星辰", "brand_code": "阶跃星辰", "model": "step-3.5-flash", "segments": [{"label": "", "dims": {"input": 0.7, "output": 2.1, "cache_hit": 0.14, "cache_storage": 0.0, "cache_write_5min": 0.7, "cache_write_1h": 0.7}, "promo_dims": null}], "cache_variants": null}, {"brand": "minimax", "brand_code": "minimax", "model": "MiniMax-M3(标准)", "segments": [{"label": "≤512k", "dims": {"input": 2.1, "output": 8.4, "cache_hit": 0.42, "cache_storage": 0.0, "cache_write_5min": 2.1, "cache_write_1h": 2.1}, "promo_dims": null}, {"label": "512k<", "dims": {"input": 4.2, "output": 16.8, "cache_hit": 0.84, "cache_storage": 0.0, "cache_write_5min": 4.2, "cache_write_1h": 4.2}, "promo_dims": null}], "cache_variants": null}, {"brand": "minimax", "brand_code": "minimax", "model": "MiniMax-M3(优先准入)", "segments": [{"label": "≤512k", "dims": {"input": 3.15, "output": 12.6, "cache_hit": 0.63, "cache_storage": 0.0, "cache_write_5min": 3.15, "cache_write_1h": 3.15}, "promo_dims": null}, {"label": "512k<", "dims": {"input": 6.3, "output": 25.2, "cache_hit": 1.26, "cache_storage": 0.0, "cache_write_5min": 6.3, "cache_write_1h": 6.3}, "promo_dims": null}], "cache_variants": null}, {"brand": "minimax", "brand_code": "minimax", "model": "MiniMax-M3.1-Flash", "segments": [{"label": "", "dims": {"input": 1.0, "output": 4.0, "cache_hit": 0.1, "cache_storage": 0.0, "cache_write_5min": 1.0, "cache_write_1h": 1.0}, "promo_dims": null}], "cache_variants": null}, {"brand": "腾讯", "brand_code": "腾讯", "model": "Hy4", "segments": [{"label": "", "dims": {"input": 6.0, "output": 18.0, "cache_hit": 0.3, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}], "cache_variants": null}, {"brand": "腾讯", "brand_code": "腾讯", "model": "Hy4 Flash", "segments": [{"label": "", "dims": {"input": 0.5, "output": 2.0, "cache_hit": 0.02, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}], "cache_variants": null}];
+const BRAND_INFO = {"智谱": [{"model": "GLM-5.3", "dims": {"input": 8.0, "output": 28.0, "cache_hit": 2.0, "cache_storage": 0.0, "cache_write_5min": 8.0, "cache_write_1h": 8.0}, "promo_dims": null}, {"model": "GLM-5.3-Flash", "dims": {"input": 0.8, "output": 2.8, "cache_hit": 0.23, "cache_storage": 0.0, "cache_write_5min": 0.8, "cache_write_1h": 0.8}, "promo_dims": null}, {"model": "GLM-5.3-FlashX", "dims": {"input": 2.0, "output": 7.0, "cache_hit": 0.57, "cache_storage": 0.0, "cache_write_5min": 2.0, "cache_write_1h": 2.0}, "promo_dims": null}], "阿里": [{"model": "qwen4-max", "dims": {"input": 10.0, "output": 30.0, "cache_hit": 0.5, "cache_storage": 0.0, "cache_write_5min": 12.5, "cache_write_1h": 20.0}, "promo_dims": null}, {"model": "qwen3.8-max（隐式）", "dims": {"input": 12.0, "output": 36.0, "cache_hit": 1.5, "cache_storage": 0.0, "cache_write_5min": 15.0, "cache_write_1h": 15.0}, "promo_dims": null}, {"model": "qwen3.8-max（显式）", "dims": {"input": 12.0, "output": 36.0, "cache_hit": 1.0, "cache_storage": 0.0, "cache_write_5min": 15.0, "cache_write_1h": 15.0}, "promo_dims": null}, {"model": "qwen3.8-flash", "dims": {"input": 0.8, "output": 2.7, "cache_hit": 0.1, "cache_storage": 0.0, "cache_write_5min": 1.25, "cache_write_1h": 1.25}, "promo_dims": null}, {"model": "qwen3.7-max（隐式）", "dims": {"input": 12.0, "output": 36.0, "cache_hit": 2.4, "cache_storage": 0.0, "cache_write_5min": 15.0, "cache_write_1h": 15.0}, "promo_dims": null}, {"model": "qwen3.7-max（显式）", "dims": {"input": 12.0, "output": 36.0, "cache_hit": 1.2, "cache_storage": 0.0, "cache_write_5min": 15.0, "cache_write_1h": 15.0}, "promo_dims": null}, {"model": "qwen3.7-plus（隐式 · ≤256k）", "dims": {"input": 2.0, "output": 8.0, "cache_hit": 0.4, "cache_storage": 0.0, "cache_write_5min": 2.5, "cache_write_1h": 2.5}, "promo_dims": {"input": 1.6, "output": 6.4, "cache_hit": 0.32, "cache_storage": 0.0, "cache_write_5min": 2.0, "cache_write_1h": 2.0}}, {"model": "qwen3.7-plus（隐式 · 256k<≤1m）", "dims": {"input": 6.0, "output": 24.0, "cache_hit": 1.2, "cache_storage": 0.0, "cache_write_5min": 7.5, "cache_write_1h": 7.5}, "promo_dims": {"input": 4.8, "output": 19.2, "cache_hit": 0.96, "cache_storage": 0.0, "cache_write_5min": 6.0, "cache_write_1h": 6.0}}, {"model": "qwen3.7-plus（显式 · ≤256k）", "dims": {"input": 2.0, "output": 8.0, "cache_hit": 0.2, "cache_storage": 0.0, "cache_write_5min": 2.5, "cache_write_1h": 2.5}, "promo_dims": {"input": 1.6, "output": 6.4, "cache_hit": 0.16, "cache_storage": 0.0, "cache_write_5min": 2.0, "cache_write_1h": 2.0}}, {"model": "qwen3.7-plus（显式 · 256k<≤1m）", "dims": {"input": 6.0, "output": 24.0, "cache_hit": 0.6, "cache_storage": 0.0, "cache_write_5min": 7.5, "cache_write_1h": 7.5}, "promo_dims": {"input": 4.8, "output": 19.2, "cache_hit": 0.48, "cache_storage": 0.0, "cache_write_5min": 6.0, "cache_write_1h": 6.0}}, {"model": "qwen3.7-flash（隐式 · ≤32k）", "dims": {"input": 0.2, "output": 0.8, "cache_hit": 0.04, "cache_storage": 0.0, "cache_write_5min": 0.25, "cache_write_1h": 0.25}, "promo_dims": null}, {"model": "qwen3.7-flash（隐式 · 32k<≤256k）", "dims": {"input": 0.6, "output": 2.4, "cache_hit": 0.12, "cache_storage": 0.0, "cache_write_5min": 0.75, "cache_write_1h": 0.75}, "promo_dims": null}, {"model": "qwen3.7-flash（隐式 · 256k<≤1m）", "dims": {"input": 1.2, "output": 4.8, "cache_hit": 0.24, "cache_storage": 0.0, "cache_write_5min": 1.5, "cache_write_1h": 1.5}, "promo_dims": null}, {"model": "qwen3.7-flash（显式 · ≤32k）", "dims": {"input": 0.2, "output": 0.8, "cache_hit": 0.02, "cache_storage": 0.0, "cache_write_5min": 0.25, "cache_write_1h": 0.25}, "promo_dims": null}, {"model": "qwen3.7-flash（显式 · 32k<≤256k）", "dims": {"input": 0.6, "output": 2.4, "cache_hit": 0.06, "cache_storage": 0.0, "cache_write_5min": 0.75, "cache_write_1h": 0.75}, "promo_dims": null}, {"model": "qwen3.7-flash（显式 · 256k<≤1m）", "dims": {"input": 1.2, "output": 4.8, "cache_hit": 0.12, "cache_storage": 0.0, "cache_write_5min": 1.5, "cache_write_1h": 1.5}, "promo_dims": null}], "字节": [{"model": "doubao-seed-2.1-pro", "dims": {"input": 6.0, "output": 30.0, "cache_hit": 1.2, "cache_storage": 0.017, "cache_write_5min": 6.0, "cache_write_1h": 6.0}, "promo_dims": null}, {"model": "doubao-seed-2.1-turbo", "dims": {"input": 3.0, "output": 15.0, "cache_hit": 0.6, "cache_storage": 0.017, "cache_write_5min": 3.0, "cache_write_1h": 3.0}, "promo_dims": null}], "月之暗面": [{"model": "kimi-k3.1-pro", "dims": {"input": 13.0, "output": 68.0, "cache_hit": 1.3, "cache_storage": 13.0, "cache_write_5min": 13.0, "cache_write_1h": 26.0}, "promo_dims": null}, {"model": "kimi-k3.1-pro-highspeed", "dims": {"input": 26.0, "output": 136.0, "cache_hit": 1.3, "cache_storage": 26.0, "cache_write_5min": 26.0, "cache_write_1h": 52.0}, "promo_dims": null}, {"model": "kimi-k3", "dims": {"input": 20.0, "output": 100.0, "cache_hit": 2.0, "cache_storage": 20.0, "cache_write_5min": 20.0, "cache_write_1h": 40.0}, "promo_dims": null}], "deepseek": [{"model": "deepseek-v4-pro（闲时）", "dims": {"input": 4.5, "output": 13.5, "cache_hit": 0.15, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}, {"model": "deepseek-v4-pro（高峰）", "dims": {"input": 9.0, "output": 27.0, "cache_hit": 0.3, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}, {"model": "deepseek-flash（闲时）", "dims": {"input": 1.0, "output": 4.0, "cache_hit": 0.02, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}, {"model": "deepseek-flash（高峰）", "dims": {"input": 2.0, "output": 8.0, "cache_hit": 0.04, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}], "阶跃星辰": [{"model": "step-5-preview", "dims": {"input": 7.0, "output": 20.0, "cache_hit": 0.7, "cache_storage": 0.0, "cache_write_5min": 7.0, "cache_write_1h": 7.0}, "promo_dims": null}, {"model": "step-3.7-flash", "dims": {"input": 1.35, "output": 8.1, "cache_hit": 0.27, "cache_storage": 0.0, "cache_write_5min": 1.35, "cache_write_1h": 1.35}, "promo_dims": null}, {"model": "step-3.5-flash", "dims": {"input": 0.7, "output": 2.1, "cache_hit": 0.14, "cache_storage": 0.0, "cache_write_5min": 0.7, "cache_write_1h": 0.7}, "promo_dims": null}], "minimax": [{"model": "MiniMax-M3(标准)（≤512k）", "dims": {"input": 2.1, "output": 8.4, "cache_hit": 0.42, "cache_storage": 0.0, "cache_write_5min": 2.1, "cache_write_1h": 2.1}, "promo_dims": null}, {"model": "MiniMax-M3(标准)（512k<）", "dims": {"input": 4.2, "output": 16.8, "cache_hit": 0.84, "cache_storage": 0.0, "cache_write_5min": 4.2, "cache_write_1h": 4.2}, "promo_dims": null}, {"model": "MiniMax-M3(优先准入)（≤512k）", "dims": {"input": 3.15, "output": 12.6, "cache_hit": 0.63, "cache_storage": 0.0, "cache_write_5min": 3.15, "cache_write_1h": 3.15}, "promo_dims": null}, {"model": "MiniMax-M3(优先准入)（512k<）", "dims": {"input": 6.3, "output": 25.2, "cache_hit": 1.26, "cache_storage": 0.0, "cache_write_5min": 6.3, "cache_write_1h": 6.3}, "promo_dims": null}, {"model": "MiniMax-M3.1-Flash", "dims": {"input": 1.0, "output": 4.0, "cache_hit": 0.1, "cache_storage": 0.0, "cache_write_5min": 1.0, "cache_write_1h": 1.0}, "promo_dims": null}], "腾讯": [{"model": "Hy4", "dims": {"input": 6.0, "output": 18.0, "cache_hit": 0.3, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}, {"model": "Hy4 Flash", "dims": {"input": 0.5, "output": 2.0, "cache_hit": 0.02, "cache_storage": 0.0, "cache_write_5min": 0.0, "cache_write_1h": 0.0}, "promo_dims": null}]};
+
+const BRAND_HUE = {"智谱":220,"阿里":28,"字节":190,"月之暗面":280,"deepseek":200,"阶跃星辰":140,"minimax":340,"腾讯":100};
+
+const brandFilter = document.getElementById('brandFilter');
+const modelFilter = document.getElementById('modelFilter');
+const allBrands = [...new Set(HEAT_ROWS.map(r=>r.brand))];
+allBrands.forEach(b=>{
+  const o = document.createElement('option'); o.value=b; o.textContent=b; o.selected=true; brandFilter.appendChild(o);
+});
+function refreshModelFilter(){
+  const selBrands = [...brandFilter.selectedOptions].map(o=>o.value);
+  const models = [...new Set(HEAT_ROWS.filter(r=>selBrands.includes(r.brand)).map(r=>r.model))];
+  const prev = [...modelFilter.selectedOptions].map(o=>o.value);
+  modelFilter.innerHTML = '';
+  models.forEach(m=>{
+    const o = document.createElement('option'); o.value=m; o.textContent=m;
+    o.selected = prev.length ? prev.includes(m) : true;
+    modelFilter.appendChild(o);
+  });
+}
+refreshModelFilter();
+
+function getFiltered(){
+  const sb = [...brandFilter.selectedOptions].map(o=>o.value);
+  const sm = [...modelFilter.selectedOptions].map(o=>o.value);
+  return {
+    heat: HEAT_ROWS.filter(r=>sb.includes(r.brand) && sm.includes(r.model)),
+    bars: BAR_ITEMS.filter(r=>sb.includes(r.brand) && sm.includes(r.model)),
+  };
+}
+
+let showPromo = false;
+function pick(row){ return showPromo && row.promo_dims ? row.promo_dims : row.dims; }
+
+const brandPopup = document.getElementById('brandPopup');
+const barPopup = document.getElementById('barPopup');
+
+function colorFor(v, min, max){
+  if (v == null) return '#f4f4f4';
+  if (v === 0) return '#eeeeee';
+  if (max === min) return '#bfdbfe';
+  const t = (v - min) / (max - min);
+  const r = Math.round(219 - t * 170);
+  const g = Math.round(234 - t * 150);
+  const b = Math.round(254 - t * 90);
+  return `rgb(${r},${g},${b})`;
+}
+
+function renderHeat(){
+  const {heat} = getFiltered();
+  const box = document.getElementById('heatTableBox');
+  if (!heat.length){ box.innerHTML = '<p>无匹配数据</p>'; return; }
+
+  const colMin = DIMS.map(()=>Infinity), colMax = DIMS.map(()=>-Infinity);
+  heat.forEach(r=>{
+    const d = pick(r);
+    DIMS.forEach((_,xi)=>{
+      const v = d[DIM_KEYS[xi]];
+      if (v != null){ colMin[xi]=Math.min(colMin[xi],v); colMax[xi]=Math.max(colMax[xi],v); }
+    });
+  });
+
+  const groups = [];
+  let cur = null;
+  heat.forEach(r => {
+    if (!cur || cur.brand !== r.brand) { cur = {brand: r.brand, rows: []}; groups.push(cur); }
+    cur.rows.push(r);
+  });
+
+  let html = '<table><thead><tr><th>品牌</th><th>模型</th>' + DIMS.map(d=>`<th class="heat-cell">${d}</th>`).join('') + '</tr></thead><tbody>';
+  groups.forEach(g => {
+    g.rows.forEach((r, i) => {
+      html += '<tr>';
+      if (i === 0){
+        html += `<td class="brand-td" rowspan="${g.rows.length}" data-brand="${g.brand}">${g.brand}</td>`;
+      }
+      const label = r.model + (r.branch_label ? `（${r.branch_label}）` : '');
+      html += `<td class="model-td" title="${label}">${label}</td>`;
+      const d = pick(r);
+      DIMS.forEach((_, xi) => {
+        const v = d[DIM_KEYS[xi]];
+        const bg = colorFor(v, colMin[xi], colMax[xi]);
+        const txt = v == null ? '—' : (v === 0 ? '免费' : v);
+        html += `<td class="heat-cell" style="background:${bg}">${txt}</td>`;
+      });
+      html += '</tr>';
+    });
+  });
+  html += '</tbody></table>';
+  box.innerHTML = html;
+  box.querySelectorAll('.brand-td').forEach(el=>{
+    el.addEventListener('mouseenter', e=>showBrandPopup(el.dataset.brand, e));
+    el.addEventListener('mouseleave', ()=> brandPopup.style.display='none');
+  });
+}
+
+function showBrandPopup(brand, e){
+  const rows = BRAND_INFO[brand] || [];
+  let html = `<b>${brand}</b><table style="margin-top:6px;border-collapse:collapse;font-size:12px">
+    <thead><tr><th>模型</th>${DIMS.map(d=>`<th>${d}</th>`).join('')}</tr></thead><tbody>`;
+  rows.forEach(r=>{
+    const d = showPromo && r.promo_dims ? r.promo_dims : r.dims;
+    html += `<tr><td>${r.model}</td>` + DIM_KEYS.map(k=>`<td>${d[k]==null?'—':(d[k]===0?'免费':d[k])}</td>`).join('') + `</tr>`;
+  });
+  html += '</tbody></table>';
+  brandPopup.innerHTML = html;
+  brandPopup.style.display = 'block';
+  const rect = e.target.getBoundingClientRect();
+  const maxW = Math.min(420, window.innerWidth - 20);
+  brandPopup.style.maxWidth = maxW + 'px';
+  brandPopup.style.left = Math.min(rect.right + 8, window.innerWidth - maxW - 8) + 'px';
+  brandPopup.style.top = Math.min(rect.top, window.innerHeight - 320) + 'px';
+}
+
+const dimSelect = document.getElementById('dimSelect');
+const cacheModeSelect = document.getElementById('cacheModeSelect');
+DIMS.forEach((d,i)=>{ const o=document.createElement('option'); o.value=i; o.textContent=d; dimSelect.appendChild(o); });
+
+function renderBar(){
+  const {bars} = getFiltered();
+  const dimIdx = +dimSelect.value;
+  const dimKey = DIM_KEYS[dimIdx];
+  const cacheMode = cacheModeSelect.value;
+  const box = document.getElementById('barBox');
+  if (!bars.length){ box.innerHTML = '<p>无匹配数据</p>'; return; }
+
+  const allSegs = bars.map(b => segsForBar(b, dimKey, cacheMode));
+  const maxTotal = Math.max(...allSegs.map(segs => segs.reduce((s,x)=>s+(x.value||0),0)), 1);
+
+  let html = '';
+  bars.forEach((b, bi) => {
+    const segs = allSegs[bi];
+    const baseHue = BRAND_HUE[b.brand] ?? 200;
+    html += `<div class="bar-row">
+      <div class="bar-label" title="${b.brand} · ${b.model}">${b.brand} · ${b.model}</div>
+      <div class="bar-track">`;
+    segs.forEach((s, si) => {
+      const pct = ((s.value || 0) / maxTotal) * 100;
+      const l = 55 + si * 9;
+      const tip = `${b.brand} · ${b.model}<br/>${s.label||'—'}: ${s.value==null?'—':s.value}`;
+      html += `<div class="bar-seg" style="width:${pct}%;background:hsl(${baseHue},45%,${l}%)" data-tip="${tip}"></div>`;
+    });
+    html += `</div></div>`;
+  });
+  box.innerHTML = html;
+
+  box.querySelectorAll('.bar-seg').forEach(el=>{
+    el.addEventListener('mouseenter', ev=>{
+      barPopup.innerHTML = el.dataset.tip;
+      barPopup.style.display = 'block';
+      const r = ev.target.getBoundingClientRect();
+      barPopup.style.left = Math.min(r.left, window.innerWidth - 320) + 'px';
+      barPopup.style.top = Math.max(r.top - 48, 8) + 'px';
+    });
+    el.addEventListener('mouseleave', ()=> barPopup.style.display = 'none');
+  });
+}
+
+function segsForBar(b, dimKey, cacheMode){
+  let segs;
+  if (b.cache_variants){
+    segs = b.cache_variants[cacheMode] || b.cache_variants[Object.keys(b.cache_variants)[0]];
+  } else {
+    segs = b.segments;
+  }
+  const out = [];
+  segs.forEach(s=>{
+    const d = showPromo && s.promo_dims ? s.promo_dims : s.dims;
+    const v = d[dimKey];
+    const last = out[out.length-1];
+    if (last && last.value === v && last.label && s.label && last.label !== s.label) {
+      last.label = last.label + ' / ' + s.label;
+    } else {
+      out.push({label: s.label, value: v});
+    }
+  });
+  return out;
+}
+
+brandFilter.addEventListener('change', ()=>{ refreshModelFilter(); renderHeat(); renderBar(); });
+modelFilter.addEventListener('change', ()=>{ renderHeat(); renderBar(); });
+document.getElementById('promoToggle').addEventListener('change', e=>{ showPromo=e.target.checked; renderHeat(); renderBar(); });
+dimSelect.addEventListener('change', renderBar);
+cacheModeSelect.addEventListener('change', renderBar);
+document.getElementById('resetFilter').addEventListener('click', ()=>{
+  [...brandFilter.options].forEach(o=>o.selected=true);
+  refreshModelFilter();
+  [...modelFilter.options].forEach(o=>o.selected=true);
+  renderHeat(); renderBar();
+});
+
+renderHeat();
+renderBar();
+</script>
+</body>
+</html>
